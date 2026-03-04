@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Cyber-Dragon Mobile</title>
+    <style>
+        /* Mobile layout fixes */
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background: #000; 
+            font-family: 'Arial Black', sans-serif;
+            touch-action: none; /* Mobile par swipe/scroll disable karne ke liye */
+            -webkit-user-select: none; /* Text select na ho */
+        }
+        canvas { display: block; width: 100vw; height: 100vh; }
+        
+        #ui { position: absolute; top: 10px; width: 100%; text-align: center; color: white; pointer-events: none; z-index: 10; }
+        .score-box { font-size: 25px; text-shadow: 0 0 15px rgba(255,255,255,0.8); }
+        
+        #menu { 
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; 
+            background: rgba(0,0,0,0.9); display: flex; flex-direction: column; 
+            justify-content: center; align-items: center; z-index: 100; color: white; 
+            padding: 20px; box-sizing: border-box; text-align: center;
+        }
+        
+        h1 { font-size: 40px; margin: 0; text-shadow: 0 0 20px #ff00ff; }
+        p { font-size: 14px; opacity: 0.8; margin: 10px 0 30px; }
+        
+        button { 
+            padding: 20px 50px; font-size: 22px; background: #fff; border: none; 
+            cursor: pointer; border-radius: 50px; font-weight: bold; 
+            box-shadow: 0 0 30px #ff00ff; color: #000;
+        }
+
+        .out-text { color: #ff3300 !important; text-shadow: 0 0 30px red !important; }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <div class="score-box">DIST: <span id="dist">0</span>m</div>
+    </div>
+
+    <div id="menu">
+        <h1 id="mainTitle">CYBER DRAGON</h1>
+        <p id="subTitle">TAP ANYWHERE TO JUMP</p>
+        <button id="actionBtn">PLAY NOW</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const distEl = document.getElementById('dist');
+const menu = document.getElementById('menu');
+const actionBtn = document.getElementById('actionBtn');
+const mainTitle = document.getElementById('mainTitle');
+const subTitle = document.getElementById('subTitle');
+
+// --- MOBILE ADJUSTMENTS ---
+let width, height, blockSize;
+function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = width;
+    canvas.height = height;
+    blockSize = Math.min(width * 0.15, 70); // Block size mobile ke hisab se
+}
+window.addEventListener('resize', resize);
+resize();
+
+const GRAVITY = 0.65; 
+const JUMP_FORCE = -16; // Mobile ke liye thoda control
+let speed = 7; // Thoda slow start mobile ke liye
+let gameActive = false;
+let cameraX = 0;
+let obstacles = [];
+let laserPath = [];
+let lastObstacleX = 600;
+let cubeHue = 0;
+
+const player = {
+    x: 80, y: 0, w: 60, h: 60, // Smaller player for mobile
+    vy: 0, rotation: 0, grounded: false,
+    img: new Image()
+};
+player.img.src = 'https://i.ibb.co/L1p2S9Z/cyber-dragon.jpg'; 
+
+const palettes = [
+    { bg: '#08001a', primary: '#00ffff' }, 
+    { bg: '#1a0500', primary: '#ff3300' }, 
+    { bg: '#0d1a00', primary: '#33ff00' }, 
+    { bg: '#1a001a', primary: '#f0f' }
+];
+let currentPalette = 0;
+
+function generateMap() {
+    while (lastObstacleX < player.x + width + 1000) {
+        let rand = Math.random();
+        let gap = 350 + Math.random() * 300;
+        if (rand < 0.4) obstacles.push({x: lastObstacleX, y: height - 100 - blockSize, type: 'spike'});
+        else if (rand < 0.75) obstacles.push({x: lastObstacleX, y: height - 350, type: 'block'});
+        else obstacles.push({x: lastObstacleX, y: height - 100 - blockSize, type: 'block'});
+        lastObstacleX += gap;
+    }
+}
+
+function triggerGameOver() {
+    gameActive = false;
+    mainTitle.innerText = "GAME OVER";
+    mainTitle.classList.add('out-text');
+    subTitle.innerText = "TAP REFRESH TO TRY AGAIN";
+    actionBtn.innerText = "REFRESH TO PLAY";
+    menu.style.display = 'flex';
+    actionBtn.onclick = () => { location.reload(); };
+}
+
+function update() {
+    if (gameActive) {
+        player.vy += GRAVITY;
+        player.y += player.vy;
+        player.x += speed;
+        speed += 0.001; // Dheere dheere speed badhegi
+
+        cubeHue = (cubeHue + 3) % 360; 
+
+        if (!player.grounded) player.rotation += 10;
+        else player.rotation = Math.round(player.rotation / 90) * 90;
+
+        laserPath.push({x: player.x + 5, y: player.y + player.h/2});
+        if (laserPath.length > 15) laserPath.shift();
+
+        let currentDist = Math.floor(player.x / 100);
+        currentPalette = Math.floor(currentDist / 10) % palettes.length;
+
+        generateMap();
+        
+        const groundY = height - 100;
+        if (player.y + player.h >= groundY) {
+            player.y = groundY - player.h;
+            player.vy = 0;
+            player.grounded = true;
+        } else player.grounded = false;
+
+        obstacles.forEach(obj => {
+            const hit = 15;
+            if (player.x + hit < obj.x + blockSize && player.x + player.w - hit > obj.x && 
+                player.y + hit < obj.y + blockSize && player.y + player.h - hit > obj.y) {
+                triggerGameOver();
+            }
+        });
+
+        cameraX = player.x - 80;
+        distEl.innerText = currentDist;
+    }
+    draw();
+    requestAnimationFrame(update);
+}
+
+function draw() {
+    const theme = palettes[currentPalette];
+    const rgbColor = `hsl(${cubeHue}, 100%, 55%)`;
+
+    ctx.fillStyle = theme.bg;
+    ctx.fillRect(0, 0, width, height);
+
+    // Ground
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, height - 100, width, 100);
+    ctx.strokeStyle = theme.primary;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(-2, height - 100, width + 4, 2);
+
+    ctx.save();
+    ctx.translate(-cameraX, 0);
+
+    // Laser
+    if (laserPath.length > 1) {
+        ctx.shadowBlur = 15; ctx.shadowColor = rgbColor;
+        ctx.strokeStyle = rgbColor;
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(laserPath[0].x, laserPath[0].y);
+        laserPath.forEach(p => ctx.lineTo(p.x, p.y));
+        ctx.stroke();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    }
+
+    // Map
+    obstacles.forEach(obj => {
+        ctx.shadowBlur = 8; ctx.shadowColor = theme.primary;
+        if(obj.type === 'block') {
+            ctx.fillStyle = '#000'; ctx.strokeStyle = theme.primary;
+            ctx.strokeRect(obj.x, obj.y, blockSize, blockSize);
+        } else {
+            ctx.fillStyle = theme.primary;
+            ctx.beginPath();
+            ctx.moveTo(obj.x, obj.y + blockSize);
+            ctx.lineTo(obj.x + blockSize/2, obj.y);
+            ctx.lineTo(obj.x + blockSize, obj.y + blockSize);
+            ctx.fill();
+        }
+    });
+
+    // Player
+    ctx.save();
+    ctx.translate(player.x + player.w/2, player.y + player.h/2);
+    ctx.rotate(player.rotation * Math.PI / 180);
+    ctx.shadowBlur = 25; ctx.shadowColor = rgbColor;
+    ctx.drawImage(player.img, -player.w/2, -player.h/2, player.w, player.h);
+    ctx.strokeStyle = rgbColor;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(-player.w/2, -player.h/2, player.w, player.h);
+    ctx.restore();
+
+    ctx.restore();
+}
+
+// --- JUMP SYSTEM (Touch & Click) ---
+function jump(e) { 
+    if (e) e.preventDefault();
+    if (player.grounded && gameActive) { 
+        player.vy = JUMP_FORCE; 
+        player.grounded = false; 
+    } 
+}
+
+canvas.addEventListener('touchstart', jump, {passive: false});
+window.addEventListener('mousedown', jump);
+window.addEventListener('keydown', (e) => { if(e.code === 'Space') jump(); });
+
+actionBtn.onclick = () => {
+    resize();
+    menu.style.display = 'none';
+    gameActive = true;
+};
+
+update();
+</script>
+</body>
+</html>
